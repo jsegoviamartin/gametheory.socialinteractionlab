@@ -3,6 +3,16 @@ import traceback
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Q
+from django.db.models import Case, When, Value, IntegerField
+from game.matchmaking import serialized_matchmaking
+from game.matchmaking import cancel_waiting
+from game.matchmaking import refresh_waiter
+
+
+@csrf_exempt
+@serialized_matchmaking
+def cancel_matchmaking(request):
+    return cancel_waiting(request, CommonPoolGameData)
 
 from .models import CommonPoolGameData
 from public_goods.utils import get_client_ip
@@ -12,6 +22,7 @@ from custom_rooms.participation import get_assigned_condition
 from rest_framework.exceptions import APIException
 
 @csrf_exempt
+@serialized_matchmaking
 def create_match_common_pool(request):
     """
     Create or join a Common Pool Resource game match.
@@ -57,9 +68,17 @@ def create_match_common_pool(request):
                     Q(player_1_fingerprint__isnull=True) |
                     Q(player_2_fingerprint__isnull=True) |
                     Q(player_3_fingerprint__isnull=True) |
-                    Q(player_4_fingerprint__isnull=True)
+                    Q(player_4_fingerprint__isnull=True) |
+                    Q(player_1_fingerprint=player_fp) |
+                    Q(player_2_fingerprint=player_fp) |
+                    Q(player_3_fingerprint=player_fp) |
+                    Q(player_4_fingerprint=player_fp)
                 )
-                .order_by("created_at")
+                .annotate(own_match=Case(
+                    When(Q(player_1_fingerprint=player_fp) | Q(player_2_fingerprint=player_fp) |
+                         Q(player_3_fingerprint=player_fp) | Q(player_4_fingerprint=player_fp), then=Value(0)),
+                    default=Value(1), output_field=IntegerField()))
+                .order_by("own_match", "created_at")
                 .first()
             )
 
@@ -221,6 +240,7 @@ def submit_survey(request):
         traceback.print_exc()
         return JsonResponse({'status': 'error', 'message': f'Internal server error: {str(e)}'}, status=500)
 
+@serialized_matchmaking
 def match_stats_common_pool(request, match_id):
     """
     Returns match state.
@@ -230,6 +250,10 @@ def match_stats_common_pool(request, match_id):
         if not match:
             return JsonResponse({"status": "error", "message": "Match not found"}, status=404)
 
+        fp = request.GET.get('player_fingerprint')
+        if fp and fp not in [getattr(match, f'player_{i}_fingerprint') for i in range(1, 5)]:
+            return JsonResponse({'message': 'Reservation expired. Please rejoin.'}, status=403)
+        refresh_waiter(match, fp)
         return JsonResponse({
             "status": "success",
             "match_id": match.match_id,
@@ -252,6 +276,7 @@ def match_stats_common_pool(request, match_id):
 
 
 @csrf_exempt
+@serialized_matchmaking
 def matchmake_custom_common_pool(request):
     """
     Matchmaking for custom CPR experiments.
@@ -300,9 +325,17 @@ def matchmake_custom_common_pool(request):
                     Q(player_1_fingerprint__isnull=True) |
                     Q(player_2_fingerprint__isnull=True) |
                     Q(player_3_fingerprint__isnull=True) |
-                    Q(player_4_fingerprint__isnull=True)
+                    Q(player_4_fingerprint__isnull=True) |
+                    Q(player_1_fingerprint=player_fp) |
+                    Q(player_2_fingerprint=player_fp) |
+                    Q(player_3_fingerprint=player_fp) |
+                    Q(player_4_fingerprint=player_fp)
                 )
-                .order_by("created_at")
+                .annotate(own_match=Case(
+                    When(Q(player_1_fingerprint=player_fp) | Q(player_2_fingerprint=player_fp) |
+                         Q(player_3_fingerprint=player_fp) | Q(player_4_fingerprint=player_fp), then=Value(0)),
+                    default=Value(1), output_field=IntegerField()))
+                .order_by("own_match", "created_at")
                 .first()
             )
 

@@ -315,6 +315,7 @@ export default function CommonPoolResourceGamePage() {
     socket,
     playerIndex,
     connectionStatus,
+    joinError,
     roomType,
     gameParams,
     fishStock: wsFishStock,
@@ -745,6 +746,17 @@ export default function CommonPoolResourceGamePage() {
   // ---------------------------------
   // Render
   // ---------------------------------
+  if (joinError) {
+    return (
+      <div className="cpr-connection-blocker" role="alert">
+        <div className="cpr-connection-blocker__card">
+          <h2>Match unavailable</h2>
+          <p>{joinError}</p>
+          <button onClick={() => navigate("/")}>Go back to portal</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`cpr-game-page cpr-phase-${phase}`}>
       <div className="cpr-game-container">

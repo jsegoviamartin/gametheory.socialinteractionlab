@@ -12,6 +12,7 @@ export const useWebSocketCPR = (matchId, playerFingerprint) => {
   const [playerIndex, setPlayerIndex] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState("disconnected");
   const [error, setError] = useState(null);
+  const [joinError, setJoinError] = useState(null);
   const [players, setPlayers] = useState([]);
   const [roomType, setRoomType] = useState("basic");
   const [roundNumber, setRoundNumber] = useState(1);
@@ -49,10 +50,12 @@ export const useWebSocketCPR = (matchId, playerFingerprint) => {
     setConnectionStatus("connecting");
 
     const ws = new WebSocket(wsUrl);
+    console.info("[Matchmaking] socket_connecting", { game: "CPR", matchId });
     socketRef.current = ws;
     terminationSentRef.current = false;
 
     ws.onopen = () => {
+      console.info("[Matchmaking] socket_open_join_requested", { game: "CPR", matchId });
       connectionRef.current = "connected";
       setConnectionStatus("connected");
       setError(null);
@@ -67,6 +70,17 @@ export const useWebSocketCPR = (matchId, playerFingerprint) => {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        if (data.type === "error" && (data.code === "match_unavailable" || data.message === "Match full")) {
+          setJoinError(data.code === "match_unavailable" ? data.message :
+            "This match is unavailable. Please return to the portal.");
+          setConnectionStatus("error");
+          ws.close(4404, "Match unavailable");
+          return;
+        }
+        console.info("[Matchmaking] socket_event", {
+          game: "CPR", matchId, type: data.type, playerIndex: data.player_index,
+          round: data.round, reason: data.reason, message: data.message,
+        });
         console.log("📥 [CPR WS] Received message:", data);
 
         // JOINED (self details)
@@ -174,6 +188,7 @@ export const useWebSocketCPR = (matchId, playerFingerprint) => {
     };
 
     ws.onclose = (event) => {
+      console.warn("[Matchmaking] socket_closed", { game: "CPR", matchId, code: event.code, reason: event.reason });
       console.warn("⚡ CPR WS CLOSED", event);
       connectionRef.current = "disconnected";
       if (socketRef.current === ws) {
@@ -202,6 +217,7 @@ export const useWebSocketCPR = (matchId, playerFingerprint) => {
 
   // ----- DISCONNECT -----
   const disconnect = useCallback(() => {
+    console.info("[Matchmaking] socket_disconnect_requested", { game: "CPR", matchId });
     const currentSocket = socketRef.current;
     if (
       currentSocket &&
@@ -242,6 +258,7 @@ export const useWebSocketCPR = (matchId, playerFingerprint) => {
   return {
     socket,
     playerIndex,
+    joinError,
     connectionStatus,
     error,
     players,

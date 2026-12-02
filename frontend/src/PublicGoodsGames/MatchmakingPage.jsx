@@ -29,13 +29,31 @@ export default function PublicGoodsMatchmakingPage() {
   const pollTimeoutRef = useRef(null)
   const mountedRef = useRef(true)
   const pollAttempts = useRef(0)
+  const reservation = useRef(null)
+  const enteredGame = useRef(false)
+  const releaseReservation = () => {
+    if (!reservation.current || enteredGame.current) return
+    console.info("[Matchmaking] cancellation_requested", { matchId: reservation.current })
+    fetch('/api/public-goods/cancel-matchmaking/', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ match_id: reservation.current, player_fingerprint: playerFingerprint }),
+      keepalive: true,
+    }).then(async response => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const result = await response.json()
+      console.info("[Matchmaking] cancellation_response", result)
+    }).catch(error => console.warn("[Matchmaking] cancellation_failed", error.message))
+  }
 
   // ---------------------------------
   // Cleanup
   // ---------------------------------
   useEffect(() => {
     mountedRef.current = true
+    window.addEventListener('pagehide', releaseReservation)
     return () => {
+      window.removeEventListener('pagehide', releaseReservation)
+      releaseReservation()
       console.log("🧹 Matchmaking unmounted – cleaning up")
       mountedRef.current = false
       if (pollTimeoutRef.current) clearTimeout(pollTimeoutRef.current)
@@ -48,6 +66,8 @@ export default function PublicGoodsMatchmakingPage() {
 
   useEffect(() => {
     if (status === "found" && matchId) {
+      enteredGame.current = true
+      console.info("[Matchmaking] entering_game", { matchId })
       let finalUrl = `/public-goods/game?mode=${mode}&match=${matchId}`
       if (experimentId) {
         finalUrl += `&experiment_id=${experimentId}`
@@ -70,11 +90,15 @@ export default function PublicGoodsMatchmakingPage() {
           `📡 Polling match ${matchId} (attempt ${pollAttempts.current})`
         )
 
-        const stats = await gameApi.getPublicGoodsMatchStats(matchId)
+        const stats = await gameApi.getPublicGoodsMatchStats(matchId, playerFingerprint)
 
         if (!mountedRef.current) return
 
         console.log("📊 Match stats:", stats)
+        console.info("[Matchmaking] waiting_status", {
+          matchId, reservedPlayers: stats.players_count, ready: stats.is_ready,
+          attempt: pollAttempts.current,
+        })
 
         if (stats.players_count >= 4 || stats.is_ready) {
           console.log("✅ Match is ready")
@@ -92,6 +116,15 @@ export default function PublicGoodsMatchmakingPage() {
           delay
         )
       } catch (err) {
+        console.warn("[Matchmaking] poll_failed", { matchId, error: err.message, attempt: pollAttempts.current })
+        if (!mountedRef.current) return
+        if (pollAttempts.current >= 20 || /404|403/.test(err.message)) {
+          console.warn("[Matchmaking] polling_stopped", { matchId })
+          setError('The room is unavailable. Please retry matchmaking.')
+          setStatus('error')
+          releaseReservation()
+          return
+        }
         console.error("❌ Polling error:", err)
 
         const delay = Math.min(
@@ -129,7 +162,11 @@ export default function PublicGoodsMatchmakingPage() {
         matchData = await gameApi.createMatchPublicGoods(room, mode, playerFingerprint)
       }
 
-      if (!mountedRef.current) return
+      reservation.current = matchData.match_id
+      console.info("[Matchmaking] reservation_response", {
+        matchId: matchData.match_id, status: matchData.status, reservedPlayers: matchData.players_count,
+      })
+      if (!mountedRef.current) { releaseReservation(); return }
 
       console.log("✅ Match data received:", matchData)
       setMatchId(matchData.match_id)
@@ -171,6 +208,7 @@ export default function PublicGoodsMatchmakingPage() {
   // Cancel matchmaking
   // ---------------------------------
   const handleCancel = () => {
+    releaseReservation()
     console.log("🛑 Matchmaking cancelled")
     if (pollTimeoutRef.current) clearTimeout(pollTimeoutRef.current)
     mountedRef.current = false

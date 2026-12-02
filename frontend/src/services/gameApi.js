@@ -161,9 +161,9 @@ export const gameApi = {
     return data
   },
 
-  async getPublicGoodsMatchStats(matchId) {
+  async getPublicGoodsMatchStats(matchId, playerFingerprint = '') {
     console.log("📊 [Public Goods] Getting stats for:", matchId)
-    const res = await fetch(`${PG_API_BASE_URL}/match-stats/${matchId}/?t=${Date.now()}`)
+    const res = await fetch(`${PG_API_BASE_URL}/match-stats/${matchId}/?t=${Date.now()}&player_fingerprint=${encodeURIComponent(playerFingerprint)}`, { signal: AbortSignal.timeout(15000) })
     if (!res.ok) throw new Error(`HTTP error ${res.status}`)
     return res.json()
   },
@@ -212,9 +212,9 @@ export const gameApi = {
     return data
   },
 
-  async getCommonPoolMatchStats(matchId) {
+  async getCommonPoolMatchStats(matchId, playerFingerprint = '') {
     console.log("📊 [Common Pool] Getting stats for:", matchId)
-    const res = await fetch(`${CPR_API_BASE_URL}/match-stats/${matchId}/?t=${Date.now()}`)
+    const res = await fetch(`${CPR_API_BASE_URL}/match-stats/${matchId}/?t=${Date.now()}&player_fingerprint=${encodeURIComponent(playerFingerprint)}`, { signal: AbortSignal.timeout(15000) })
     if (!res.ok) throw new Error(`HTTP error ${res.status}`)
     return res.json()
   },

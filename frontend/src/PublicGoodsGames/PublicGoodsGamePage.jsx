@@ -111,6 +111,7 @@ export default function PublicGoodsGamePage() {
     socket,
     playerIndex,
     connectionStatus,
+    joinError,
     roomType,
     gameParams,
     error,
@@ -526,6 +527,17 @@ export default function PublicGoodsGamePage() {
   // ---------------------------------
   // Render
   // ---------------------------------
+  if (joinError) {
+    return (
+      <div className="connection-blocker" role="alert">
+        <div className="connection-blocker__card">
+          <h2>Match unavailable</h2>
+          <p>{joinError}</p>
+          <button onClick={() => navigate("/")}>Go back to portal</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`game-page pgg-game-page pgg-phase-${phase}`}>
       <div className="game-container pgg-game-container">

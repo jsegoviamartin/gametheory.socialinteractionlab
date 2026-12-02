@@ -90,9 +90,16 @@ class PublicGoodsConsumer(AsyncWebsocketConsumer):
             await self.send_json({"type": "error", "message": "Missing fingerprint"})
             return
 
+        unavailable = await self.join_unavailable_reason(self.player_fingerprint)
+        if unavailable:
+            await self.send_json({"type": "error", "code": "match_unavailable", "message": unavailable})
+            await self.close(code=4404)
+            return
         self.player_index = await self.assign_player(self.player_fingerprint)
         if not self.player_index:
-            await self.send_json({"type": "error", "message": "Match full"})
+            await self.send_json({"type": "error", "code": "match_unavailable",
+                                  "message": "This match is no longer available. Please return to the portal."})
+            await self.close(code=4404)
             return
 
         match_row = await self.get_round_data(1)
@@ -576,6 +583,15 @@ class PublicGoodsConsumer(AsyncWebsocketConsumer):
             logger.error(f"Finalize error: {e}")
             return None
     @database_sync_to_async
+    def join_unavailable_reason(self, fp):
+        row = PublicGoodsGameData.objects.filter(match_id=self.match_id, round_number=1).first()
+        if not row or row.completed_at is not None:
+            return "This match has ended or is no longer available. Please return to the portal."
+        if fp not in [getattr(row, f"player_{i}_fingerprint") for i in range(1, 5)]:
+            return "You do not have a reservation in this match. Please return to the portal."
+        return None
+
+    @database_sync_to_async
     def assign_player(self, fp):
         from django.db import transaction
         with transaction.atomic():
@@ -585,10 +601,6 @@ class PublicGoodsConsumer(AsyncWebsocketConsumer):
                 field = f"player_{i}_fingerprint"
                 val = getattr(row, field)
                 if val == fp: return i
-                if val is None:
-                    setattr(row, field, fp)
-                    row.save()
-                    return i
         return None
 
     @database_sync_to_async

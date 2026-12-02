@@ -130,6 +130,7 @@ class PublicGoodsGameData(models.Model):
     # --------------------
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
+    waiting_seen = models.JSONField(default=dict, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     
     round_started_at = models.DateTimeField(auto_now_add=True)

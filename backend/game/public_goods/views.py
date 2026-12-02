@@ -3,6 +3,16 @@ import traceback
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Q
+from django.db.models import Case, When, Value, IntegerField
+from game.matchmaking import serialized_matchmaking
+from game.matchmaking import cancel_waiting
+from game.matchmaking import refresh_waiter
+
+
+@csrf_exempt
+@serialized_matchmaking
+def cancel_matchmaking(request):
+    return cancel_waiting(request, PublicGoodsGameData)
 
 from .models import PublicGoodsGameData
 from .utils import get_client_ip
@@ -13,6 +23,7 @@ from rest_framework.exceptions import APIException
 
 
 @csrf_exempt
+@serialized_matchmaking
 def matchmake_custom_public_goods(request):
     """
     Matchmaking for custom experiments.
@@ -61,9 +72,17 @@ def matchmake_custom_public_goods(request):
                     Q(player_1_fingerprint__isnull=True) |
                     Q(player_2_fingerprint__isnull=True) |
                     Q(player_3_fingerprint__isnull=True) |
-                    Q(player_4_fingerprint__isnull=True)
+                    Q(player_4_fingerprint__isnull=True) |
+                    Q(player_1_fingerprint=player_fp) |
+                    Q(player_2_fingerprint=player_fp) |
+                    Q(player_3_fingerprint=player_fp) |
+                    Q(player_4_fingerprint=player_fp)
                 )
-                .order_by("created_at")
+                .annotate(own_match=Case(
+                    When(Q(player_1_fingerprint=player_fp) | Q(player_2_fingerprint=player_fp) |
+                         Q(player_3_fingerprint=player_fp) | Q(player_4_fingerprint=player_fp), then=Value(0)),
+                    default=Value(1), output_field=IntegerField()))
+                .order_by("own_match", "created_at")
                 .first()
             )
 
@@ -138,6 +157,7 @@ def matchmake_custom_public_goods(request):
 # CREATE / JOIN MATCH
 # ======================================================
 @csrf_exempt
+@serialized_matchmaking
 def create_match_public_goods(request):
     """
     Create or join a Public Goods Game match using the single table.
@@ -185,9 +205,17 @@ def create_match_public_goods(request):
                     Q(player_1_fingerprint__isnull=True) |
                     Q(player_2_fingerprint__isnull=True) |
                     Q(player_3_fingerprint__isnull=True) |
-                    Q(player_4_fingerprint__isnull=True)
+                    Q(player_4_fingerprint__isnull=True) |
+                    Q(player_1_fingerprint=player_fp) |
+                    Q(player_2_fingerprint=player_fp) |
+                    Q(player_3_fingerprint=player_fp) |
+                    Q(player_4_fingerprint=player_fp)
                 )
-                .order_by("created_at")
+                .annotate(own_match=Case(
+                    When(Q(player_1_fingerprint=player_fp) | Q(player_2_fingerprint=player_fp) |
+                         Q(player_3_fingerprint=player_fp) | Q(player_4_fingerprint=player_fp), then=Value(0)),
+                    default=Value(1), output_field=IntegerField()))
+                .order_by("own_match", "created_at")
                 .first()
             )
 
@@ -354,6 +382,7 @@ def submit_survey(request):
 # ======================================================
 # POLL MATCH STATS
 # ======================================================
+@serialized_matchmaking
 def match_stats_public_goods(request, match_id):
     """
     Returns match state from the consolidated table.
@@ -364,6 +393,10 @@ def match_stats_public_goods(request, match_id):
         if not match:
             return JsonResponse({"status": "error", "message": "Match not found"}, status=404)
 
+        fp = request.GET.get('player_fingerprint')
+        if fp and fp not in [getattr(match, f'player_{i}_fingerprint') for i in range(1, 5)]:
+            return JsonResponse({'message': 'Reservation expired. Please rejoin.'}, status=403)
+        refresh_waiter(match, fp)
         return JsonResponse({
             "status": "success",
             "match_id": match.match_id,
